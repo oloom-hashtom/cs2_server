@@ -1,0 +1,207 @@
+name: SilkByte CS2 Server
+
+on:
+  workflow_dispatch:
+
+jobs:
+  cs2-server:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 3600
+
+    steps:
+
+    - name: Update System
+      run: |
+        sudo apt update
+        sudo apt install -y curl wget openssh-server tmux
+
+
+    - name: Create SSH User
+      run: |
+
+        USERNAME="${{ secrets.SSH_USER }}"
+        PASSWORD="${{ secrets.SSH_PASSWORD }}"
+
+        sudo useradd -m -s /bin/bash $USERNAME || true
+
+        echo "$USERNAME:$PASSWORD" | sudo chpasswd
+
+        sudo usermod -aG sudo $USERNAME
+
+
+
+    - name: Enable SSH Password Login
+      run: |
+
+        sudo sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+
+        sudo sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config
+
+        sudo systemctl enable ssh
+
+        sudo systemctl restart ssh
+
+
+
+    - name: Free Disk Space
+      run: |
+
+        sudo rm -rf /usr/local/lib/android
+
+        sudo rm -rf /usr/share/dotnet
+
+        sudo rm -rf /opt/ghc
+
+        sudo apt clean
+
+        df -h
+
+
+
+    - name: Install Tailscale
+      run: |
+
+        curl -fsSL https://tailscale.com/install.sh | sh
+
+
+
+    - name: Connect Tailscale
+      run: |
+
+        sudo tailscale up \
+        --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} \
+        --hostname=silkbyte-cs2-$GITHUB_RUN_ID
+
+
+        sleep 5
+
+
+        echo "TAILSCALE_IP=$(tailscale ip -4)" >> $GITHUB_ENV
+
+
+
+    - name: Install LinuxGSM CS2
+      run: |
+
+        sudo -u ${{ secrets.SSH_USER }} bash <<'EOF'
+
+        cd ~
+
+        wget https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/master/linuxgsm.sh 
+ 
+        chmod +x linuxgsm.sh 
+ 
+ 
+        bash linuxgsm.sh cs2server 
+ 
+ 
+        ./cs2server auto-install 
+ 
+ 
+        EOF 
+ 
+ 
+ 
+    - name: Configure CS2 Server CFG 
+      run: | 
+ 
+        USERNAME="${{ secrets.SSH_USER }}" 
+ 
+ 
+        sudo -u $USERNAME bash <<EOF 
+ 
+ 
+        mkdir -p /home/$USERNAME/serverfiles/game/csgo/cfg 
+ 
+ 
+        echo '${{ secrets.CS2_SERVER_CFG }}' > /home/$USERNAME/serverfiles/game/csgo/cfg/server.cfg 
+ 
+ 
+        EOF 
+ 
+ 
+ 
+    - name: Enable server.cfg 
+      run: | 
+ 
+        USERNAME="${{ secrets.SSH_USER }}" 
+ 
+ 
+        sudo -u $USERNAME bash <<EOF 
+ 
+ 
+        CFG="/home/$USERNAME/lgsm/config-lgsm/cs2server/cs2server.cfg" 
+ 
+ 
+        if ! grep -q "exec server.cfg" "\$CFG" 
+        then 
+          echo "+exec server.cfg" >> "\$CFG" 
+        fi 
+ 
+ 
+        EOF 
+ 
+ 
+ 
+    - name: Start CS2 Server 
+      run: | 
+ 
+        USERNAME="${{ secrets.SSH_USER }}" 
+ 
+ 
+        sudo -u $USERNAME bash <<EOF 
+ 
+ 
+        cd /home/$USERNAME 
+ 
+ 
+        ./cs2server start 
+ 
+ 
+        sleep 30 
+ 
+ 
+        ./cs2server details 
+ 
+ 
+        EOF 
+ 
+ 
+ 
+    - name: Show Connection Info 
+      run: | 
+ 
+        echo "==============================" 
+ 
+        echo "SilkByte CS2 SERVER READY"  
+        echo "==============================" 
+ 
+        echo "" 
+ 
+        echo "SSH" 
+ 
+        echo "User: ${{ secrets.SSH_USER }}" 
+ 
+        echo "IP: $TAILSCALE_IP" 
+ 
+ 
+        echo "" 
+ 
+        echo "CS2 CONNECT" 
+ 
+        echo "connect $TAILSCALE_IP:27015" 
+ 
+ 
+        echo "==============================" 
+ 
+ 
+ 
+    - name: Keep Alive 
+      run: | 
+ 
+        while true 
+        do 
+          echo "$(date) CS2 Server Running" 
+          sleep 300 
+        done
